@@ -109,3 +109,72 @@ fn main() -> void effects(pure) {
 
     check("<test>", source).expect("explicit alias capability should permit duplicate place");
 }
+
+#[test]
+fn rejects_duplicate_noalias_reference_locals() {
+    let source = r#"
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    let first: &mut i32 = &mut value;
+    let second: &mut i32 = &mut value;
+    return;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("duplicate noalias local borrow should fail");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("alias violation"));
+    assert!(rendered.contains("first"));
+}
+
+#[test]
+fn releases_noalias_reference_locals_at_block_end() {
+    let source = r#"
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    if true {
+        let first: &mut i32 = &mut value;
+    }
+    let second: &mut i32 = &mut value;
+    return;
+}
+"#;
+
+    check("<test>", source).expect("borrow should end with its lexical block");
+}
+
+#[test]
+fn rejects_call_borrow_while_noalias_local_is_active() {
+    let source = r#"
+fn takes(x: &mut i32) -> void effects(pure) {
+    return;
+}
+
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    let active: &mut i32 = &mut value;
+    takes(&mut value);
+    return;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("active noalias local should block call arg");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("already held by noalias mutable reference `active`"));
+}
+
+#[test]
+fn rejects_reference_local_initialized_from_existing_reference() {
+    let source = r#"
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    let first: &mut i32 = &mut value;
+    let second: &mut i32 = first;
+    return;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("reference copies would create aliases");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("must be initialized by a fresh borrow"));
+}
