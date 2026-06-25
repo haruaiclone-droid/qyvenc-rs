@@ -1,0 +1,3 @@
+fn make_value(seed: i32) -> heap<i32> effects(heap) {
+    return heap(seed);
+}

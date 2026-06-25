@@ -1,0 +1,84 @@
+use qyvenc::{check, compile_to_c, format_diagnostics};
+
+#[test]
+fn emits_c_with_restrict_for_default_noalias_reference() {
+    let source = r#"
+fn bump(x: &mut i32) -> void effects(pure) {
+    *x = *x + 1;
+    return;
+}
+"#;
+
+    let c = compile_to_c("<test>", source).expect("program should compile");
+    assert!(c.contains("void bump(int32_t *restrict x)"));
+    assert!(c.contains("(*x) = ((*x) + 1);"));
+}
+
+#[test]
+fn rejects_effect_escalation() {
+    let source = r#"
+fn make_value(seed: i32) -> heap<i32> effects(heap) {
+    return heap(seed);
+}
+
+fn main() -> i32 effects(pure) {
+    let value: heap<i32> = make_value(7);
+    return 0;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("pure caller should reject heap callee");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("effect violation"));
+    assert!(rendered.contains("requires effects(heap)"));
+}
+
+#[test]
+fn rejects_heap_without_heap_effect() {
+    let source = r#"
+fn bad(seed: i32) -> heap<i32> effects(pure) {
+    return heap(seed);
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("heap allocation needs heap effect");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("requires the enclosing function to declare `effects(heap)`"));
+}
+
+#[test]
+fn rejects_obvious_alias_for_noalias_reference_params() {
+    let source = r#"
+fn pair(left: &mut i32, right: &mut i32) -> void effects(pure) {
+    return;
+}
+
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    pair(&mut value, &mut value);
+    return;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("same place cannot satisfy noalias refs");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("alias violation"));
+    assert!(rendered.contains("value"));
+}
+
+#[test]
+fn permits_alias_when_parameter_declares_alias_capability() {
+    let source = r#"
+fn pair(alias left: &mut i32, alias right: &mut i32) -> void effects(pure) {
+    return;
+}
+
+fn main() -> void effects(pure) {
+    let mut value: i32 = 0;
+    pair(&mut value, &mut value);
+    return;
+}
+"#;
+
+    check("<test>", source).expect("explicit alias capability should permit duplicate place");
+}

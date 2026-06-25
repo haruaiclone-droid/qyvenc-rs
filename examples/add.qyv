@@ -1,0 +1,7 @@
+fn add(x: i32, y: i32) -> i32 effects(pure) {
+    return x + y;
+}
+
+fn main() -> i32 effects(pure) {
+    return add(20, 22);
+}
