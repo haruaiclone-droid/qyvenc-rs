@@ -163,6 +163,21 @@ impl<'a> Checker<'a> {
             Stmt::Expr { expr, .. } => {
                 self.check_expr(ctx, expr);
             }
+            Stmt::Assume { condition, span } => {
+                let condition_ty = self.check_expr(ctx, condition);
+                self.expect_type(
+                    &condition_ty,
+                    &Type::Bool,
+                    condition.span,
+                    "`assume` condition must be bool",
+                );
+                if !ctx.function.effects.contains(EffectSet::UNSAFE) {
+                    self.error(
+                        *span,
+                        "`assume` requires `effects(unsafe)` because false assumptions are undefined behavior",
+                    );
+                }
+            }
             Stmt::If {
                 condition,
                 then_body,

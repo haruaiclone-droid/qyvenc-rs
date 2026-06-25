@@ -138,6 +138,7 @@ pub enum MirStmt {
         value: Option<MirExpr>,
     },
     Expr(MirExpr),
+    Assume(MirExpr),
     If {
         condition: MirExpr,
         then_body: Vec<MirStmt>,
@@ -313,6 +314,7 @@ fn lower_stmt(ctx: &mut LowerCtx<'_>, statement: &Stmt) -> MirStmt {
             value: value.as_ref().map(|value| lower_expr(ctx, value)),
         },
         Stmt::Expr { expr, .. } => MirStmt::Expr(lower_expr(ctx, expr)),
+        Stmt::Assume { condition, .. } => MirStmt::Assume(lower_expr(ctx, condition)),
         Stmt::If {
             condition,
             then_body,

@@ -19,6 +19,7 @@ pub enum TokenKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keyword {
     Alias,
+    Assume,
     Bool,
     Effects,
     Else,
@@ -161,6 +162,7 @@ impl Lexer<'_> {
         let text = &self.source[start..self.index];
         let kind = match text {
             "alias" => TokenKind::Keyword(Keyword::Alias),
+            "assume" => TokenKind::Keyword(Keyword::Assume),
             "bool" => TokenKind::Keyword(Keyword::Bool),
             "effects" => TokenKind::Keyword(Keyword::Effects),
             "else" => TokenKind::Keyword(Keyword::Else),

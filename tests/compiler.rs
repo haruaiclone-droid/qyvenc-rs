@@ -31,6 +31,20 @@ fn mix(left: i64, right: i64) -> i64 effects(pure) {
 }
 
 #[test]
+fn emits_c_assume_macro_for_explicit_unsafe_assumptions() {
+    let source = r#"
+fn bounded(value: i32) -> i32 effects(unsafe) {
+    assume(value > 0);
+    return value;
+}
+"#;
+
+    let c = compile_to_c("<test>", source).expect("program should compile");
+    assert!(c.contains("#define qyvenc_assume(condition)"));
+    assert!(c.contains("qyvenc_assume((value > 0));"));
+}
+
+#[test]
 fn rejects_reference_write_without_mem_effect() {
     let source = r#"
 fn bump(x: &mut i32) -> void effects(pure) {
@@ -241,4 +255,32 @@ fn reduce(value: i32) -> i32 effects(pure) {
 "#;
 
     check("<test>", source).expect("nonzero literal divisor should remain pure and fast");
+}
+
+#[test]
+fn rejects_assume_without_unsafe_effect() {
+    let source = r#"
+fn bounded(value: i32) -> i32 effects(pure) {
+    assume(value > 0);
+    return value;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("assume is an unsafe optimization contract");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("`assume` requires `effects(unsafe)`"));
+}
+
+#[test]
+fn rejects_non_bool_assume_condition() {
+    let source = r#"
+fn bounded(value: i32) -> i32 effects(unsafe) {
+    assume(value);
+    return value;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("assume condition must be bool");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("`assume` condition must be bool"));
 }
