@@ -1,0 +1,9 @@
+fn main() -> i32 effects(pure) {
+    let mut i: i32 = 0;
+    let mut acc: i32 = 0;
+    while i < 20000000 {
+        acc = acc + (i % 97);
+        i = i + 1;
+    }
+    return acc % 251;
+}
