@@ -117,6 +117,13 @@ impl<'a> Checker<'a> {
                 value,
                 span,
             } => {
+                if assignment_requires_mem(target) && !ctx.function.effects.contains(EffectSet::MEM)
+                {
+                    self.error(
+                        *span,
+                        "assignment through a reference or heap pointer requires `effects(mem)`",
+                    );
+                }
                 let target_ty = self.check_assign_target(ctx, target);
                 let value_ty = self.check_expr(ctx, value);
                 self.expect_type(&value_ty, &target_ty, *span, "assignment type mismatch");
@@ -453,6 +460,10 @@ fn base_place(expr: &Expr) -> Option<String> {
         ExprKind::Deref(expr) => base_place(expr),
         _ => None,
     }
+}
+
+fn assignment_requires_mem(expr: &Expr) -> bool {
+    matches!(expr.kind, ExprKind::Deref(_))
 }
 
 fn is_numeric(ty: &Type) -> bool {

@@ -4,7 +4,7 @@ use qyvenc::mir::{AccessMode, AliasPolicy, MirExprKind, MirStmt, StorageClass};
 #[test]
 fn lowers_reference_parameters_to_backend_noalias_facts() {
     let source = r#"
-fn bump(x: &mut i32, y: &i32) -> void effects(pure) {
+fn bump(x: &mut i32, y: &i32) -> void effects(mem) {
     *x = *x + *y;
     return;
 }
@@ -13,8 +13,9 @@ fn bump(x: &mut i32, y: &i32) -> void effects(pure) {
     let mir = lower_to_mir("<test>", source).expect("program should lower");
     let bump = &mir.functions[0];
 
-    assert!(bump.facts.is_pure);
+    assert!(!bump.facts.is_pure);
     assert!(!bump.facts.may_allocate_heap);
+    assert!(bump.facts.may_mutate_memory);
     assert_eq!(bump.params[0].facts.alias_policy, AliasPolicy::NoAlias);
     assert_eq!(bump.params[0].facts.access, AccessMode::ReadWrite);
     assert_eq!(bump.params[0].facts.storage, StorageClass::Reference);
