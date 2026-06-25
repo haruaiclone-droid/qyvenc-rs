@@ -84,3 +84,38 @@ fn bump(x: &mut i32) -> void effects(mem) {
     let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
     assert!(ir.contains("define void @bump(ptr noalias nocapture %x) nounwind {"));
 }
+
+#[test]
+fn emits_call_site_attributes_from_callee_param_facts() {
+    let source = r#"
+fn read_value(x: &i32) -> i32 effects(pure) {
+    return *x;
+}
+
+fn main() -> i32 effects(pure) {
+    let mut value: i32 = 7;
+    return read_value(&value);
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains("call i32 @read_value(ptr noalias nocapture readonly %value.addr"));
+}
+
+#[test]
+fn omits_call_site_noalias_for_alias_parameters() {
+    let source = r#"
+fn read_alias(alias x: &i32) -> i32 effects(pure) {
+    return *x;
+}
+
+fn main() -> i32 effects(pure) {
+    let mut value: i32 = 7;
+    return read_alias(&value);
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains("call i32 @read_alias(ptr nocapture readonly %value.addr"));
+    assert!(!ir.contains("call i32 @read_alias(ptr noalias"));
+}
