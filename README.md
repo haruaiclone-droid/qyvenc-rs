@@ -12,7 +12,8 @@ reasoning, but it is stricter in places where common language convenience hides
 performance costs from the optimizer.
 
 - Effects are explicit and checked. A function must declare whether it may do
-  I/O, allocate heap memory, call foreign code, or perform unchecked operations.
+  I/O, allocate heap memory, mutate through references or heap pointers, call
+  foreign code, or perform unchecked operations.
 - Aliasing is forbidden by default for references. The compiler should be able
   to lower normal references to backend `noalias` or `restrict` information.
 - Heap use is visible in types and effects. Stack and region-style ownership are
@@ -32,8 +33,8 @@ facts than those languages normally expose.
 The first useful `qyvenc` milestone should include:
 
 1. A parser and diagnostic pipeline for a small, stable Qyven subset.
-2. A semantic checker for explicit effects, noalias reference calls, and heap
-   allocation effects.
+2. A semantic checker for explicit effects, noalias references, heap allocation,
+   and unsafe arithmetic boundaries.
 3. A simple backend that can emit C or LLVM IR while preserving noalias and
    explicit allocation information.
 4. Tests that lock down safety failures before optimizer work begins.
