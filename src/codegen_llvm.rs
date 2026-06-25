@@ -10,17 +10,26 @@ pub fn emit_program(program: &MirProgram) -> String {
         out.push_str("declare noalias ptr @malloc(i64)\n\n");
     }
 
+    let function_map = program
+        .functions
+        .iter()
+        .map(|function| (function.name.as_str(), function))
+        .collect::<HashMap<_, _>>();
     for function in &program.functions {
-        emit_function(&mut out, function);
+        emit_function(&mut out, function, &function_map);
         out.push('\n');
     }
 
     out
 }
 
-fn emit_function(out: &mut String, function: &MirFunction) {
+fn emit_function(
+    out: &mut String,
+    function: &MirFunction,
+    functions: &HashMap<&str, &MirFunction>,
+) {
     out.push_str(&format!(
-        "define {} @{}({}) {{\n",
+        "define {} @{}({}){} {{\n",
         llvm_type(&function.return_type),
         function.name,
         function
@@ -35,7 +44,8 @@ fn emit_function(out: &mut String, function: &MirFunction) {
                 )
             })
             .collect::<Vec<_>>()
-            .join(", ")
+            .join(", "),
+        llvm_function_attrs(function, functions)
     ));
     out.push_str("entry:\n");
 
@@ -61,6 +71,125 @@ fn emit_function(out: &mut String, function: &MirFunction) {
         emitter.emit_default_return(&function.return_type);
     }
     emitter.out.push_str("}\n");
+}
+
+fn llvm_function_attrs(function: &MirFunction, functions: &HashMap<&str, &MirFunction>) -> String {
+    let mut attrs = vec!["nounwind"];
+    match function_memory_effect(function, functions, &mut Vec::new()) {
+        LlvmMemoryEffect::None => attrs.push("memory(none)"),
+        LlvmMemoryEffect::Read => attrs.push("memory(read)"),
+        LlvmMemoryEffect::Unknown => {}
+    }
+    format!(" {}", attrs.join(" "))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LlvmMemoryEffect {
+    None,
+    Read,
+    Unknown,
+}
+
+impl LlvmMemoryEffect {
+    fn combine(self, other: Self) -> Self {
+        self.max(other)
+    }
+}
+
+fn function_memory_effect(
+    function: &MirFunction,
+    functions: &HashMap<&str, &MirFunction>,
+    visiting: &mut Vec<String>,
+) -> LlvmMemoryEffect {
+    if function.facts.may_allocate_heap
+        || function.facts.may_mutate_memory
+        || function.facts.may_observe_io
+        || function.facts.may_call_ffi
+        || function.facts.may_use_unsafe
+    {
+        return LlvmMemoryEffect::Unknown;
+    }
+
+    if visiting.iter().any(|name| name == &function.name) {
+        return LlvmMemoryEffect::Unknown;
+    }
+    visiting.push(function.name.clone());
+    let mut effect = LlvmMemoryEffect::None;
+    for statement in &function.body {
+        effect = effect.combine(stmt_memory_effect(statement, functions, visiting));
+    }
+    visiting.pop();
+    effect
+}
+
+fn stmt_memory_effect(
+    statement: &MirStmt,
+    functions: &HashMap<&str, &MirFunction>,
+    visiting: &mut Vec<String>,
+) -> LlvmMemoryEffect {
+    match statement {
+        MirStmt::Let { init, .. } => expr_memory_effect(init, functions, visiting),
+        MirStmt::Assign { target, value } => expr_memory_effect(target, functions, visiting)
+            .combine(expr_memory_effect(value, functions, visiting)),
+        MirStmt::Return { value } => value.as_ref().map_or(LlvmMemoryEffect::None, |value| {
+            expr_memory_effect(value, functions, visiting)
+        }),
+        MirStmt::Expr(expr) => expr_memory_effect(expr, functions, visiting),
+        MirStmt::If {
+            condition,
+            then_body,
+            else_body,
+        } => {
+            let mut effect = expr_memory_effect(condition, functions, visiting);
+            for statement in then_body {
+                effect = effect.combine(stmt_memory_effect(statement, functions, visiting));
+            }
+            for statement in else_body {
+                effect = effect.combine(stmt_memory_effect(statement, functions, visiting));
+            }
+            effect
+        }
+        MirStmt::While { condition, body } => {
+            let mut effect = expr_memory_effect(condition, functions, visiting);
+            for statement in body {
+                effect = effect.combine(stmt_memory_effect(statement, functions, visiting));
+            }
+            effect
+        }
+    }
+}
+
+fn expr_memory_effect(
+    expr: &MirExpr,
+    functions: &HashMap<&str, &MirFunction>,
+    visiting: &mut Vec<String>,
+) -> LlvmMemoryEffect {
+    match &expr.kind {
+        MirExprKind::Int(_)
+        | MirExprKind::Float(_)
+        | MirExprKind::Bool(_)
+        | MirExprKind::Local(_) => LlvmMemoryEffect::None,
+        MirExprKind::Unary { expr, .. } | MirExprKind::Borrow { expr, .. } => {
+            expr_memory_effect(expr, functions, visiting)
+        }
+        MirExprKind::Binary { left, right, .. } => expr_memory_effect(left, functions, visiting)
+            .combine(expr_memory_effect(right, functions, visiting)),
+        MirExprKind::Call { callee, args, .. } => {
+            let mut effect = functions
+                .get(callee.as_str())
+                .map_or(LlvmMemoryEffect::Unknown, |function| {
+                    function_memory_effect(function, functions, visiting)
+                });
+            for arg in args {
+                effect = effect.combine(expr_memory_effect(arg, functions, visiting));
+            }
+            effect
+        }
+        MirExprKind::Deref(expr) => {
+            LlvmMemoryEffect::Read.combine(expr_memory_effect(expr, functions, visiting))
+        }
+        MirExprKind::HeapAlloc(_) => LlvmMemoryEffect::Unknown,
+    }
 }
 
 fn llvm_param_attrs(facts: ParamFacts) -> String {
