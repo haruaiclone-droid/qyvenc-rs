@@ -2,6 +2,7 @@ pub mod ast;
 pub mod codegen_c;
 pub mod diagnostics;
 pub mod lexer;
+pub mod mir;
 pub mod parser;
 pub mod sema;
 
@@ -16,6 +17,12 @@ pub fn compile_to_c(source_name: &str, source: &str) -> Result<String, Vec<Diagn
     let program = parse(source_name, source)?;
     sema::check_program(&program)?;
     Ok(codegen_c::emit_program(&program))
+}
+
+pub fn lower_to_mir(source_name: &str, source: &str) -> Result<mir::MirProgram, Vec<Diagnostic>> {
+    let program = parse(source_name, source)?;
+    sema::check_program(&program)?;
+    Ok(mir::lower_program(&program))
 }
 
 pub fn parse(source_name: &str, source: &str) -> Result<ast::Program, Vec<Diagnostic>> {
