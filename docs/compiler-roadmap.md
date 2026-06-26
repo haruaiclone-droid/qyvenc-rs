@@ -13,16 +13,21 @@ every backend.
 
 ## Milestone 2: Safety and Optimization Facts
 
-- Reject effect escalation: pure callers cannot call `io` or `heap` functions.
+- Reject effect escalation: pure callers cannot call `io`, `heap`, `mem`, `ffi`,
+  or `unsafe` functions.
 - Reject implicit heap allocation.
-- Reject obvious aliasing at call sites for non-aliased reference parameters.
+- Reject obvious aliasing for non-aliased reference parameters and local
+  reference borrows.
+- Reject division and remainder hazards unless the divisor is statically nonzero
+  or the enclosing function declares `unsafe`.
 - Keep noalias, mutability, heap, and effect facts in typed AST or MIR.
 
 ## Milestone 3: Backend
 
 - Emit C as a bootstrap backend with `restrict` on normal reference parameters.
 - Add LLVM IR generation once frontend facts are stable.
-- Preserve alignment, noalias, readonly, and allocation metadata in backend IR.
+- Preserve alignment, noalias, readonly, memory effects, and allocation metadata
+  in backend IR.
 
 ## Milestone 4: Optimization-Domain Features
 
