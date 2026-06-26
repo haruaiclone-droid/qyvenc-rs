@@ -178,3 +178,51 @@ fn main() -> void effects(pure) {
     let rendered = format_diagnostics("<test>", source, &errors);
     assert!(rendered.contains("must be initialized by a fresh borrow"));
 }
+
+#[test]
+fn rejects_literal_zero_divisor() {
+    let source = r#"
+fn bad(value: i32) -> i32 effects(unsafe) {
+    return value / 0;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("literal zero divisor should fail");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("division or remainder by literal zero"));
+}
+
+#[test]
+fn rejects_dynamic_divisor_without_unsafe_effect() {
+    let source = r#"
+fn divide(value: i32, divisor: i32) -> i32 effects(pure) {
+    return value / divisor;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("dynamic divisor requires unsafe effect");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("requires `effects(unsafe)`"));
+}
+
+#[test]
+fn permits_dynamic_divisor_with_unsafe_effect() {
+    let source = r#"
+fn divide(value: i32, divisor: i32) -> i32 effects(unsafe) {
+    return value / divisor;
+}
+"#;
+
+    check("<test>", source).expect("unsafe effect explicitly accepts dynamic divisor risk");
+}
+
+#[test]
+fn permits_nonzero_literal_divisor_in_pure_code() {
+    let source = r#"
+fn reduce(value: i32) -> i32 effects(pure) {
+    return value % 97;
+}
+"#;
+
+    check("<test>", source).expect("nonzero literal divisor should remain pure and fast");
+}

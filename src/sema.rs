@@ -224,6 +224,9 @@ impl<'a> Checker<'a> {
             ExprKind::Binary { left, op, right } => {
                 let left_ty = self.check_expr(ctx, left);
                 let right_ty = self.check_expr(ctx, right);
+                if matches!(op, BinaryOp::Div | BinaryOp::Rem) {
+                    self.check_divisor(ctx, right);
+                }
                 self.check_binary(*op, &left_ty, &right_ty, expr.span)
             }
             ExprKind::Call { callee, args } => self.check_call(ctx, callee, args, expr.span),
@@ -428,6 +431,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_divisor(&mut self, ctx: &FunctionCtx<'a>, divisor: &Expr) {
+        if is_zero_literal(divisor) {
+            self.error(divisor.span, "division or remainder by literal zero");
+            return;
+        }
+        if is_nonzero_literal(divisor) {
+            return;
+        }
+        if !ctx.function.effects.contains(EffectSet::UNSAFE) {
+            self.error(
+                divisor.span,
+                "division or remainder with a dynamic divisor requires `effects(unsafe)`",
+            );
+        }
+    }
+
     fn check_assign_target(&mut self, ctx: &mut FunctionCtx<'a>, target: &Expr) -> Type {
         match &target.kind {
             ExprKind::Var(name) => match ctx.lookup(name) {
@@ -547,6 +566,30 @@ fn base_place(expr: &Expr) -> Option<String> {
 
 fn assignment_requires_mem(expr: &Expr) -> bool {
     matches!(expr.kind, ExprKind::Deref(_))
+}
+
+fn is_zero_literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Int(value) => *value == 0,
+        ExprKind::Float(value) => *value == 0.0,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => is_zero_literal(expr),
+        _ => false,
+    }
+}
+
+fn is_nonzero_literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Int(value) => *value != 0,
+        ExprKind::Float(value) => *value != 0.0,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => is_nonzero_literal(expr),
+        _ => false,
+    }
 }
 
 fn is_numeric(ty: &Type) -> bool {
