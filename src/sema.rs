@@ -33,6 +33,13 @@ struct VarInfo {
 struct FunctionCtx<'a> {
     function: &'a Function,
     scopes: Vec<HashMap<String, VarInfo>>,
+    borrow_scopes: Vec<HashMap<String, BorrowInfo>>,
+}
+
+#[derive(Debug, Clone)]
+struct BorrowInfo {
+    local_name: String,
+    mutable: bool,
 }
 
 impl<'a> Checker<'a> {
@@ -55,6 +62,7 @@ impl<'a> Checker<'a> {
         let mut ctx = FunctionCtx {
             function,
             scopes: vec![HashMap::new()],
+            borrow_scopes: vec![HashMap::new()],
         };
 
         for param in &function.params {
@@ -81,9 +89,11 @@ impl<'a> Checker<'a> {
 
     fn check_block(&mut self, ctx: &mut FunctionCtx<'a>, statements: &[Stmt]) {
         ctx.scopes.push(HashMap::new());
+        ctx.borrow_scopes.push(HashMap::new());
         for statement in statements {
             self.check_stmt(ctx, statement);
         }
+        ctx.borrow_scopes.pop();
         ctx.scopes.pop();
     }
 
@@ -101,6 +111,9 @@ impl<'a> Checker<'a> {
                 }
                 let init_ty = self.check_expr(ctx, init);
                 self.expect_type(&init_ty, ty, init.span, "initializer type mismatch");
+                if ty.is_ref() {
+                    self.check_reference_local_init(ctx, name, init, *span);
+                }
                 let inserted = ctx.current_scope_mut().insert(
                     name.clone(),
                     VarInfo {
@@ -304,19 +317,70 @@ impl<'a> Checker<'a> {
             if param.ty.is_ref()
                 && !param.alias
                 && let Some(place) = base_place(arg)
-                && !noalias_places.insert(place.clone())
             {
-                self.error(
-                    arg.span,
-                    format!(
-                        "alias violation: `{}` is passed more than once to noalias reference parameters of `{}`",
-                        place, function.name
-                    ),
-                );
+                if let Some(active) = ctx.active_borrow(&place) {
+                    self.error(
+                        arg.span,
+                        format!(
+                            "alias violation: `{}` is already held by noalias {} reference `{}`",
+                            place,
+                            active.kind_name(),
+                            active.local_name
+                        ),
+                    );
+                }
+                if !noalias_places.insert(place.clone()) {
+                    self.error(
+                        arg.span,
+                        format!(
+                            "alias violation: `{}` is passed more than once to noalias reference parameters of `{}`",
+                            place, function.name
+                        ),
+                    );
+                }
             }
         }
 
         function.return_type.clone()
+    }
+
+    fn check_reference_local_init(
+        &mut self,
+        ctx: &mut FunctionCtx<'a>,
+        local_name: &str,
+        init: &Expr,
+        span: Span,
+    ) {
+        let ExprKind::Borrow { mutable, .. } = &init.kind else {
+            self.error(
+                span,
+                "noalias reference locals must be initialized by a fresh borrow",
+            );
+            return;
+        };
+
+        let Some(place) = base_place(init) else {
+            return;
+        };
+        if let Some(active) = ctx.active_borrow(&place) {
+            self.error(
+                init.span,
+                format!(
+                    "alias violation: `{}` is already held by noalias {} reference `{}`",
+                    place,
+                    active.kind_name(),
+                    active.local_name
+                ),
+            );
+            return;
+        }
+        ctx.current_borrow_scope_mut().insert(
+            place,
+            BorrowInfo {
+                local_name: local_name.to_string(),
+                mutable: *mutable,
+            },
+        );
     }
 
     fn check_binary(&mut self, op: BinaryOp, left_ty: &Type, right_ty: &Type, span: Span) -> Type {
@@ -437,6 +501,12 @@ impl<'a> Checker<'a> {
     }
 }
 
+impl BorrowInfo {
+    fn kind_name(&self) -> &'static str {
+        if self.mutable { "mutable" } else { "immutable" }
+    }
+}
+
 impl FunctionCtx<'_> {
     fn current_scope_mut(&mut self) -> &mut HashMap<String, VarInfo> {
         self.scopes
@@ -444,8 +514,21 @@ impl FunctionCtx<'_> {
             .expect("function has at least one scope")
     }
 
+    fn current_borrow_scope_mut(&mut self) -> &mut HashMap<String, BorrowInfo> {
+        self.borrow_scopes
+            .last_mut()
+            .expect("function has at least one borrow scope")
+    }
+
     fn lookup(&self, name: &str) -> Option<&VarInfo> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn active_borrow(&self, place: &str) -> Option<&BorrowInfo> {
+        self.borrow_scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(place))
     }
 }
 
