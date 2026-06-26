@@ -72,6 +72,7 @@ impl EffectSet {
     pub const HEAP: u8 = 0b0010;
     pub const FFI: u8 = 0b0100;
     pub const UNSAFE: u8 = 0b1000;
+    pub const MEM: u8 = 0b1_0000;
 
     pub fn pure() -> Self {
         Self { bits: 0 }
@@ -108,6 +109,9 @@ impl EffectSet {
         if missing & Self::UNSAFE != 0 {
             names.push("unsafe");
         }
+        if missing & Self::MEM != 0 {
+            names.push("mem");
+        }
         names
     }
 
@@ -127,6 +131,9 @@ impl EffectSet {
         }
         if self.contains(Self::UNSAFE) {
             names.push("unsafe");
+        }
+        if self.contains(Self::MEM) {
+            names.push("mem");
         }
         names
     }

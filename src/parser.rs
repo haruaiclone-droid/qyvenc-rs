@@ -123,6 +123,11 @@ impl Parser<'_> {
                     effects.insert(EffectSet::UNSAFE);
                     self.advance();
                 }
+                TokenKind::Keyword(Keyword::Mem) => {
+                    saw_effect = true;
+                    effects.insert(EffectSet::MEM);
+                    self.advance();
+                }
                 _ => {
                     self.error(token.span, "expected effect name");
                     break;

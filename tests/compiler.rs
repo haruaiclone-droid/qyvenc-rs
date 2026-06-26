@@ -3,7 +3,7 @@ use qyvenc::{check, compile_to_c, format_diagnostics};
 #[test]
 fn emits_c_with_restrict_for_default_noalias_reference() {
     let source = r#"
-fn bump(x: &mut i32) -> void effects(pure) {
+fn bump(x: &mut i32) -> void effects(mem) {
     *x = *x + 1;
     return;
 }
@@ -12,6 +12,33 @@ fn bump(x: &mut i32) -> void effects(pure) {
     let c = compile_to_c("<test>", source).expect("program should compile");
     assert!(c.contains("void bump(int32_t *restrict x)"));
     assert!(c.contains("(*x) = ((*x) + 1);"));
+}
+
+#[test]
+fn rejects_reference_write_without_mem_effect() {
+    let source = r#"
+fn bump(x: &mut i32) -> void effects(pure) {
+    *x = *x + 1;
+    return;
+}
+"#;
+
+    let errors = check("<test>", source).expect_err("reference write needs mem effect");
+    let rendered = format_diagnostics("<test>", source, &errors);
+    assert!(rendered.contains("requires `effects(mem)`"));
+}
+
+#[test]
+fn allows_local_mutation_without_mem_effect() {
+    let source = r#"
+fn count() -> i32 effects(pure) {
+    let mut value: i32 = 0;
+    value = value + 1;
+    return value;
+}
+"#;
+
+    check("<test>", source).expect("local mutation is not an externally visible memory effect");
 }
 
 #[test]

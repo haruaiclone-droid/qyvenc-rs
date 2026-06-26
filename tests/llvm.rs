@@ -3,7 +3,7 @@ use qyvenc::compile_to_llvm_ir;
 #[test]
 fn emits_noalias_and_readonly_attributes_from_mir_facts() {
     let source = r#"
-fn bump(x: &mut i32, y: &i32) -> void effects(pure) {
+fn bump(x: &mut i32, y: &i32) -> void effects(mem) {
     *x = *x + *y;
     return;
 }

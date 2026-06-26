@@ -1,9 +1,9 @@
-fn bump(x: &mut i32) -> void effects(pure) {
+fn bump(x: &mut i32) -> void effects(mem) {
     *x = *x + 1;
     return;
 }
 
-fn main() -> i32 effects(pure) {
+fn main() -> i32 effects(mem) {
     let mut value: i32 = 41;
     bump(&mut value);
     return value;

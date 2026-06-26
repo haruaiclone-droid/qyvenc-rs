@@ -30,6 +30,7 @@ pub struct FunctionFacts {
     pub may_observe_io: bool,
     pub may_call_ffi: bool,
     pub may_use_unsafe: bool,
+    pub may_mutate_memory: bool,
     pub is_pure: bool,
 }
 
@@ -39,12 +40,18 @@ impl FunctionFacts {
         let may_observe_io = effects.contains(EffectSet::IO);
         let may_call_ffi = effects.contains(EffectSet::FFI);
         let may_use_unsafe = effects.contains(EffectSet::UNSAFE);
+        let may_mutate_memory = effects.contains(EffectSet::MEM);
         Self {
             may_allocate_heap,
             may_observe_io,
             may_call_ffi,
             may_use_unsafe,
-            is_pure: !may_allocate_heap && !may_observe_io && !may_call_ffi && !may_use_unsafe,
+            may_mutate_memory,
+            is_pure: !may_allocate_heap
+                && !may_observe_io
+                && !may_call_ffi
+                && !may_use_unsafe
+                && !may_mutate_memory,
         }
     }
 }
@@ -183,6 +190,7 @@ pub struct ExprFacts {
     pub may_observe_io: bool,
     pub may_call_ffi: bool,
     pub may_use_unsafe: bool,
+    pub may_mutate_memory: bool,
 }
 
 impl ExprFacts {
@@ -192,6 +200,7 @@ impl ExprFacts {
             may_observe_io: false,
             may_call_ffi: false,
             may_use_unsafe: false,
+            may_mutate_memory: false,
         }
     }
 
@@ -201,6 +210,7 @@ impl ExprFacts {
             may_observe_io: effects.contains(EffectSet::IO),
             may_call_ffi: effects.contains(EffectSet::FFI),
             may_use_unsafe: effects.contains(EffectSet::UNSAFE),
+            may_mutate_memory: effects.contains(EffectSet::MEM),
         }
     }
 
@@ -217,6 +227,7 @@ impl ExprFacts {
             may_observe_io: self.may_observe_io || other.may_observe_io,
             may_call_ffi: self.may_call_ffi || other.may_call_ffi,
             may_use_unsafe: self.may_use_unsafe || other.may_use_unsafe,
+            may_mutate_memory: self.may_mutate_memory || other.may_mutate_memory,
         }
     }
 }
