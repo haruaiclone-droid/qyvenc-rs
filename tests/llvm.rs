@@ -43,3 +43,44 @@ fn make_value(seed: i32) -> heap<i32> effects(heap) {
     assert!(ir.contains("call ptr @malloc(i64 4)"));
     assert!(ir.contains("store i32 %seed"));
 }
+
+#[test]
+fn emits_memory_none_for_stack_only_pure_functions() {
+    let source = r#"
+fn add(x: i32, y: i32) -> i32 effects(pure) {
+    let mut value: i32 = x + y;
+    value = value + 1;
+    return value;
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains("define i32 @add(i32 %x, i32 %y) nounwind memory(none)"));
+}
+
+#[test]
+fn emits_memory_read_for_readonly_reference_loads() {
+    let source = r#"
+fn read_value(x: &i32) -> i32 effects(pure) {
+    return *x;
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains(
+        "define i32 @read_value(ptr noalias nocapture readonly %x) nounwind memory(read)"
+    ));
+}
+
+#[test]
+fn omits_memory_attribute_for_mutating_functions() {
+    let source = r#"
+fn bump(x: &mut i32) -> void effects(mem) {
+    *x = *x + 1;
+    return;
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains("define void @bump(ptr noalias nocapture %x) nounwind {"));
+}
