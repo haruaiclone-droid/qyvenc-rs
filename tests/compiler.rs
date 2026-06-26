@@ -11,7 +11,23 @@ fn bump(x: &mut i32) -> void effects(mem) {
 
     let c = compile_to_c("<test>", source).expect("program should compile");
     assert!(c.contains("void bump(int32_t *restrict x)"));
-    assert!(c.contains("(*x) = ((*x) + 1);"));
+    assert!(c.contains("static inline int32_t qyvenc_i32_add"));
+    assert!(c.contains("(*x) = qyvenc_i32_add((*x), 1);"));
+}
+
+#[test]
+fn emits_c_wrapping_helpers_for_integer_arithmetic() {
+    let source = r#"
+fn mix(left: i64, right: i64) -> i64 effects(pure) {
+    return (left * right) - left;
+}
+"#;
+
+    let c = compile_to_c("<test>", source).expect("program should compile");
+    assert!(c.contains("static inline int64_t qyvenc_i64_mul"));
+    assert!(c.contains("static inline int64_t qyvenc_i64_sub"));
+    assert!(c.contains("qyvenc_i64_sub(qyvenc_i64_mul(left, right), left)"));
+    assert!(!c.contains("qyvenc_i64_add"));
 }
 
 #[test]

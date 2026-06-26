@@ -9,12 +9,14 @@ pub fn emit_program(program: &Program) -> String {
         .map(|function| (function.name.as_str(), function))
         .collect::<HashMap<_, _>>();
     let heap_types = collect_heap_types(program, &functions);
+    let wrap_helpers = collect_wrap_helpers(program, &functions);
 
     let mut out = String::new();
     out.push_str("#include <stdbool.h>\n");
     out.push_str("#include <stdint.h>\n");
     out.push_str("#include <stdlib.h>\n\n");
     emit_heap_helpers(&mut out, &heap_types);
+    emit_wrap_helpers(&mut out, &wrap_helpers);
 
     for function in &program.functions {
         out.push_str(&emit_signature(function));
@@ -61,6 +63,49 @@ fn emit_heap_helpers(out: &mut String, heap_types: &HashSet<Type>) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum WrapHelper {
+    I32Add,
+    I32Sub,
+    I32Mul,
+    I64Add,
+    I64Sub,
+    I64Mul,
+}
+
+fn emit_wrap_helpers(out: &mut String, wrap_helpers: &HashSet<WrapHelper>) {
+    for helper in [
+        WrapHelper::I32Add,
+        WrapHelper::I32Sub,
+        WrapHelper::I32Mul,
+        WrapHelper::I64Add,
+        WrapHelper::I64Sub,
+        WrapHelper::I64Mul,
+    ] {
+        if wrap_helpers.contains(&helper) {
+            emit_wrap_helper(out, helper);
+        }
+    }
+}
+
+fn emit_wrap_helper(out: &mut String, helper: WrapHelper) {
+    let (name, signed, unsigned, op) = match helper {
+        WrapHelper::I32Add => ("qyvenc_i32_add", "int32_t", "uint32_t", "+"),
+        WrapHelper::I32Sub => ("qyvenc_i32_sub", "int32_t", "uint32_t", "-"),
+        WrapHelper::I32Mul => ("qyvenc_i32_mul", "int32_t", "uint32_t", "*"),
+        WrapHelper::I64Add => ("qyvenc_i64_add", "int64_t", "uint64_t", "+"),
+        WrapHelper::I64Sub => ("qyvenc_i64_sub", "int64_t", "uint64_t", "-"),
+        WrapHelper::I64Mul => ("qyvenc_i64_mul", "int64_t", "uint64_t", "*"),
+    };
+    out.push_str(&format!(
+        "static inline {signed} {name}({signed} left, {signed} right) {{\n"
+    ));
+    out.push_str(&format!(
+        "    return ({signed})(({unsigned})left {op} ({unsigned})right);\n"
+    ));
+    out.push_str("}\n\n");
+}
+
 fn emit_function(out: &mut String, function: &Function, functions: &HashMap<&str, &Function>) {
     out.push_str(&emit_signature(function));
     out.push_str(" {\n");
@@ -97,6 +142,104 @@ fn collect_heap_types(program: &Program, functions: &HashMap<&str, &Function>) -
         }
     }
     heap_types
+}
+
+fn collect_wrap_helpers(
+    program: &Program,
+    functions: &HashMap<&str, &Function>,
+) -> HashSet<WrapHelper> {
+    let mut wrap_helpers = HashSet::new();
+    for function in &program.functions {
+        let mut ctx = EmitCtx {
+            functions,
+            scopes: vec![HashMap::new()],
+        };
+        for param in &function.params {
+            ctx.current_scope_mut()
+                .insert(param.name.clone(), param.ty.clone());
+        }
+        for statement in &function.body {
+            collect_wrap_helpers_stmt(&mut ctx, statement, &mut wrap_helpers);
+        }
+    }
+    wrap_helpers
+}
+
+fn collect_wrap_helpers_stmt(
+    ctx: &mut EmitCtx<'_>,
+    statement: &Stmt,
+    wrap_helpers: &mut HashSet<WrapHelper>,
+) {
+    match statement {
+        Stmt::Let { name, ty, init, .. } => {
+            collect_wrap_helpers_expr(ctx, init, wrap_helpers);
+            ctx.current_scope_mut().insert(name.clone(), ty.clone());
+        }
+        Stmt::Assign { target, value, .. } => {
+            collect_wrap_helpers_expr(ctx, target, wrap_helpers);
+            collect_wrap_helpers_expr(ctx, value, wrap_helpers);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(value) = value {
+                collect_wrap_helpers_expr(ctx, value, wrap_helpers);
+            }
+        }
+        Stmt::Expr { expr, .. } => collect_wrap_helpers_expr(ctx, expr, wrap_helpers),
+        Stmt::If {
+            condition,
+            then_body,
+            else_body,
+            ..
+        } => {
+            collect_wrap_helpers_expr(ctx, condition, wrap_helpers);
+            ctx.scopes.push(HashMap::new());
+            for statement in then_body {
+                collect_wrap_helpers_stmt(ctx, statement, wrap_helpers);
+            }
+            ctx.scopes.pop();
+            ctx.scopes.push(HashMap::new());
+            for statement in else_body {
+                collect_wrap_helpers_stmt(ctx, statement, wrap_helpers);
+            }
+            ctx.scopes.pop();
+        }
+        Stmt::While {
+            condition, body, ..
+        } => {
+            collect_wrap_helpers_expr(ctx, condition, wrap_helpers);
+            ctx.scopes.push(HashMap::new());
+            for statement in body {
+                collect_wrap_helpers_stmt(ctx, statement, wrap_helpers);
+            }
+            ctx.scopes.pop();
+        }
+    }
+}
+
+fn collect_wrap_helpers_expr(
+    ctx: &EmitCtx<'_>,
+    expr: &Expr,
+    wrap_helpers: &mut HashSet<WrapHelper>,
+) {
+    match &expr.kind {
+        ExprKind::Unary { expr, .. } => collect_wrap_helpers_expr(ctx, expr, wrap_helpers),
+        ExprKind::Binary { left, op, right } => {
+            collect_wrap_helpers_expr(ctx, left, wrap_helpers);
+            collect_wrap_helpers_expr(ctx, right, wrap_helpers);
+            if let Some(helper) = wrap_helper_for(*op, &expr_type(ctx, left)) {
+                wrap_helpers.insert(helper);
+            }
+        }
+        ExprKind::Call { args, .. } => {
+            for arg in args {
+                collect_wrap_helpers_expr(ctx, arg, wrap_helpers);
+            }
+        }
+        ExprKind::Borrow { expr, .. } | ExprKind::Deref(expr) | ExprKind::Heap(expr) => {
+            collect_wrap_helpers_expr(ctx, expr, wrap_helpers);
+        }
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Var(_) => {}
+    }
 }
 
 fn collect_heap_types_stmt(
@@ -284,12 +427,23 @@ fn emit_expr(ctx: &EmitCtx<'_>, expr: &Expr) -> String {
             };
             format!("({op}{})", emit_expr(ctx, expr))
         }
-        ExprKind::Binary { left, op, right } => format!(
-            "({} {} {})",
-            emit_expr(ctx, left),
-            c_binary_op(*op),
-            emit_expr(ctx, right)
-        ),
+        ExprKind::Binary { left, op, right } => {
+            if let Some(helper) = wrap_helper_for(*op, &expr_type(ctx, left)) {
+                format!(
+                    "{}({}, {})",
+                    wrap_helper_name(helper),
+                    emit_expr(ctx, left),
+                    emit_expr(ctx, right)
+                )
+            } else {
+                format!(
+                    "({} {} {})",
+                    emit_expr(ctx, left),
+                    c_binary_op(*op),
+                    emit_expr(ctx, right)
+                )
+            }
+        }
         ExprKind::Call { callee, args } => format!(
             "{}({})",
             callee,
@@ -363,6 +517,29 @@ fn c_binary_op(op: BinaryOp) -> &'static str {
         BinaryOp::Ge => ">=",
         BinaryOp::And => "&&",
         BinaryOp::Or => "||",
+    }
+}
+
+fn wrap_helper_for(op: BinaryOp, ty: &Type) -> Option<WrapHelper> {
+    match (op, ty) {
+        (BinaryOp::Add, Type::I32) => Some(WrapHelper::I32Add),
+        (BinaryOp::Sub, Type::I32) => Some(WrapHelper::I32Sub),
+        (BinaryOp::Mul, Type::I32) => Some(WrapHelper::I32Mul),
+        (BinaryOp::Add, Type::I64) => Some(WrapHelper::I64Add),
+        (BinaryOp::Sub, Type::I64) => Some(WrapHelper::I64Sub),
+        (BinaryOp::Mul, Type::I64) => Some(WrapHelper::I64Mul),
+        _ => None,
+    }
+}
+
+fn wrap_helper_name(helper: WrapHelper) -> &'static str {
+    match helper {
+        WrapHelper::I32Add => "qyvenc_i32_add",
+        WrapHelper::I32Sub => "qyvenc_i32_sub",
+        WrapHelper::I32Mul => "qyvenc_i32_mul",
+        WrapHelper::I64Add => "qyvenc_i64_add",
+        WrapHelper::I64Sub => "qyvenc_i64_sub",
+        WrapHelper::I64Mul => "qyvenc_i64_mul",
     }
 }
 
