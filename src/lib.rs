@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod codegen_c;
+pub mod codegen_llvm;
 pub mod diagnostics;
 pub mod lexer;
 pub mod mir;
@@ -17,6 +18,11 @@ pub fn compile_to_c(source_name: &str, source: &str) -> Result<String, Vec<Diagn
     let program = parse(source_name, source)?;
     sema::check_program(&program)?;
     Ok(codegen_c::emit_program(&program))
+}
+
+pub fn compile_to_llvm_ir(source_name: &str, source: &str) -> Result<String, Vec<Diagnostic>> {
+    let mir = lower_to_mir(source_name, source)?;
+    Ok(codegen_llvm::emit_program(&mir))
 }
 
 pub fn lower_to_mir(source_name: &str, source: &str) -> Result<mir::MirProgram, Vec<Diagnostic>> {
