@@ -9,9 +9,9 @@ if ($Runs -lt 1) {
 }
 
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$OutDir = Join-Path $Root "target\benchmarks"
-$Kernel = Join-Path $Root "benchmarks\kernels\scalar_loop.qyv"
-$Baseline = Join-Path $Root "benchmarks\baselines\scalar_loop.c"
+$OutDir = Join-Path (Join-Path $Root "target") "benchmarks"
+$Kernel = Join-Path (Join-Path (Join-Path $Root "benchmarks") "kernels") "scalar_loop.qyv"
+$Baseline = Join-Path (Join-Path (Join-Path $Root "benchmarks") "baselines") "scalar_loop.c"
 
 function Get-QyvencPath {
     $exe = Join-Path $Root "target\release\qyvenc.exe"
