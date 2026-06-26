@@ -10,11 +10,15 @@ pub fn emit_program(program: &Program) -> String {
         .collect::<HashMap<_, _>>();
     let heap_types = collect_heap_types(program, &functions);
     let wrap_helpers = collect_wrap_helpers(program, &functions);
+    let uses_assume = uses_assume(program);
 
     let mut out = String::new();
     out.push_str("#include <stdbool.h>\n");
     out.push_str("#include <stdint.h>\n");
     out.push_str("#include <stdlib.h>\n\n");
+    if uses_assume {
+        emit_assume_macro(&mut out);
+    }
     emit_heap_helpers(&mut out, &heap_types);
     emit_wrap_helpers(&mut out, &wrap_helpers);
 
@@ -30,6 +34,18 @@ pub fn emit_program(program: &Program) -> String {
     }
 
     out
+}
+
+fn emit_assume_macro(out: &mut String) {
+    out.push_str("#if defined(__clang__) || defined(__GNUC__)\n");
+    out.push_str(
+        "#define qyvenc_assume(condition) do { if (!(condition)) __builtin_unreachable(); } while (0)\n",
+    );
+    out.push_str("#elif defined(_MSC_VER)\n");
+    out.push_str("#define qyvenc_assume(condition) __assume(condition)\n");
+    out.push_str("#else\n");
+    out.push_str("#define qyvenc_assume(condition) ((void)0)\n");
+    out.push_str("#endif\n\n");
 }
 
 fn emit_heap_helpers(out: &mut String, heap_types: &HashSet<Type>) {
@@ -126,6 +142,26 @@ fn emit_function(out: &mut String, function: &Function, functions: &HashMap<&str
     out.push_str("}\n");
 }
 
+fn uses_assume(program: &Program) -> bool {
+    program
+        .functions
+        .iter()
+        .any(|function| function.body.iter().any(statement_uses_assume))
+}
+
+fn statement_uses_assume(statement: &Stmt) -> bool {
+    match statement {
+        Stmt::Assume { .. } => true,
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => then_body.iter().chain(else_body).any(statement_uses_assume),
+        Stmt::While { body, .. } => body.iter().any(statement_uses_assume),
+        Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Return { .. } | Stmt::Expr { .. } => false,
+    }
+}
+
 fn collect_heap_types(program: &Program, functions: &HashMap<&str, &Function>) -> HashSet<Type> {
     let mut heap_types = HashSet::new();
     for function in &program.functions {
@@ -185,6 +221,9 @@ fn collect_wrap_helpers_stmt(
             }
         }
         Stmt::Expr { expr, .. } => collect_wrap_helpers_expr(ctx, expr, wrap_helpers),
+        Stmt::Assume { condition, .. } => {
+            collect_wrap_helpers_expr(ctx, condition, wrap_helpers);
+        }
         Stmt::If {
             condition,
             then_body,
@@ -262,6 +301,9 @@ fn collect_heap_types_stmt(
             }
         }
         Stmt::Expr { expr, .. } => collect_heap_types_expr(ctx, expr, heap_types),
+        Stmt::Assume { condition, .. } => {
+            collect_heap_types_expr(ctx, condition, heap_types);
+        }
         Stmt::If {
             condition,
             then_body,
@@ -375,6 +417,12 @@ fn emit_stmt(out: &mut String, ctx: &mut EmitCtx<'_>, statement: &Stmt, indent: 
         }
         Stmt::Expr { expr, .. } => {
             out.push_str(&format!("{pad}{};\n", emit_expr(ctx, expr)));
+        }
+        Stmt::Assume { condition, .. } => {
+            out.push_str(&format!(
+                "{pad}qyvenc_assume({});\n",
+                emit_expr(ctx, condition)
+            ));
         }
         Stmt::If {
             condition,

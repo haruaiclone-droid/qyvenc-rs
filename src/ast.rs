@@ -167,6 +167,10 @@ pub enum Stmt {
         expr: Expr,
         span: Span,
     },
+    Assume {
+        condition: Expr,
+        span: Span,
+    },
     If {
         condition: Expr,
         then_body: Vec<Stmt>,

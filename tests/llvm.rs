@@ -119,3 +119,17 @@ fn main() -> i32 effects(pure) {
     assert!(ir.contains("call i32 @read_alias(ptr nocapture readonly %value.addr"));
     assert!(!ir.contains("call i32 @read_alias(ptr noalias"));
 }
+
+#[test]
+fn emits_llvm_assume_intrinsic_for_explicit_assumptions() {
+    let source = r#"
+fn bounded(value: i32) -> i32 effects(unsafe) {
+    assume(value > 0);
+    return value;
+}
+"#;
+
+    let ir = compile_to_llvm_ir("<test>", source).expect("program should compile to LLVM IR");
+    assert!(ir.contains("declare void @llvm.assume(i1)"));
+    assert!(ir.contains("call void @llvm.assume(i1 %t"));
+}

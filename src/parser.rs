@@ -171,6 +171,9 @@ impl Parser<'_> {
         if self.consume_keyword(Keyword::Return) {
             return self.parse_return();
         }
+        if self.consume_keyword(Keyword::Assume) {
+            return self.parse_assume();
+        }
         if self.consume_keyword(Keyword::If) {
             return self.parse_if();
         }
@@ -237,6 +240,22 @@ impl Parser<'_> {
             .end;
         Stmt::Return {
             value: Some(value),
+            span: Span::new(start, end),
+        }
+    }
+
+    fn parse_assume(&mut self) -> Stmt {
+        let start = self
+            .previous_span()
+            .map_or(self.peek().span.start, |span| span.start);
+        self.expect_symbol(Symbol::LParen, "expected `(` after `assume`");
+        let condition = self.parse_expr();
+        self.expect_symbol(Symbol::RParen, "expected `)` after assume condition");
+        let end = self
+            .expect_symbol(Symbol::Semicolon, "expected `;` after assume")
+            .end;
+        Stmt::Assume {
+            condition,
             span: Span::new(start, end),
         }
     }
