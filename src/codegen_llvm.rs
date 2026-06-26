@@ -51,6 +51,7 @@ fn emit_function(
 
     let mut emitter = FunctionEmitter {
         out,
+        functions,
         temp_index: 0,
         label_index: 0,
         scopes: vec![HashMap::new()],
@@ -213,6 +214,7 @@ fn llvm_param_attrs(facts: ParamFacts) -> String {
 
 struct FunctionEmitter<'a> {
     out: &'a mut String,
+    functions: &'a HashMap<&'a str, &'a MirFunction>,
     temp_index: usize,
     label_index: usize,
     scopes: Vec<HashMap<String, Binding>>,
@@ -402,7 +404,15 @@ impl FunctionEmitter<'_> {
                     .collect::<Vec<_>>();
                 let arg_text = args
                     .iter()
-                    .map(|arg| format!("{} {}", llvm_type(&arg.ty), arg.name))
+                    .enumerate()
+                    .map(|(index, arg)| {
+                        format!(
+                            "{}{} {}",
+                            llvm_type(&arg.ty),
+                            self.llvm_call_arg_attrs(callee, index),
+                            arg.name
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 if expr.ty == Type::Void {
@@ -568,6 +578,13 @@ impl FunctionEmitter<'_> {
             ptr,
             llvm_align(ty)
         ));
+    }
+
+    fn llvm_call_arg_attrs(&self, callee: &str, index: usize) -> String {
+        self.functions
+            .get(callee)
+            .and_then(|function| function.params.get(index))
+            .map_or_else(String::new, |param| llvm_param_attrs(param.facts))
     }
 
     fn emit_default_return(&mut self, ty: &Type) {
